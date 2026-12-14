@@ -42,6 +42,8 @@ async def lifespan(app: FastAPI):
             result = await http.get(f"{url}/auth/v1/settings", headers={"apikey": key})
             result.raise_for_status()
         except httpx.HTTPError:
-            raise RuntimeError("Check the Supabase URL, public key and connection") from None
+            raise RuntimeError(
+                "Check the Supabase URL, public key and connection"
+            ) from None
     logging.getLogger("uvicorn.error").info("Server running and connected to Supabase")
     yield
