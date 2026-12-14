@@ -1,9 +1,10 @@
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, SecretStr, field_validator
 from supabase import Client
 from supabase_auth.errors import AuthApiError, AuthError
@@ -83,16 +84,48 @@ def public_info():
     return {"message": "Welcome stranger! This info is public."}
 
 
-@router.get("/protected/profile", response_model=Profile)
-def profile(request: Request, client: Supabase):
+@dataclass(frozen=True)
+class VerifiedSession:
+    user: Profile
+    token: str
+
+
+def require_session(request: Request, client: Supabase) -> VerifiedSession:
     headers = request.headers.getlist("authorization")
-    match = re.fullmatch(r"Bearer +([a-zA-Z0-9._~+/-]+=*)", headers[0], re.I) if len(headers) == 1 else None
+    value = headers[0] if len(headers) == 1 else ""
+    match = re.fullmatch(r"Bearer +([a-zA-Z0-9._~+/-]+=*)", value, re.I)
     if not match:
-        raise HTTPException(401, "Access token required", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Access token required")
     token = match.group(1)
     result = auth_call(
         lambda: client.auth.get_user(token), 401, "Invalid or expired token"
     )
     if not result or not result.user:
         raise HTTPException(401, "Invalid or expired token")
-    return result.user
+    user = Profile.model_validate(result.user, from_attributes=True)
+    return VerifiedSession(user, token)
+
+
+CurrentSession = Annotated[VerifiedSession, Depends(require_session)]
+
+
+@router.get("/protected/profile")
+def profile(session: CurrentSession) -> Profile:
+    return session.user
+
+
+@router.get("/protected/dashboard")
+def dashboard(session: CurrentSession) -> dict[str, str]:
+    return {"message": "Welcome to your dashboard!", "user_id": session.user.id}
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(session: CurrentSession, client: Supabase) -> Response:
+    # The stateless SDK client has no stored session. Pass this caller's JWT
+    # explicitly and leave their other devices signed in.
+    auth_call(
+        lambda: client.auth.admin.sign_out(session.token, scope="local"),
+        401,
+        "Invalid or expired token",
+    )
+    return Response(status_code=204)

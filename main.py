@@ -27,6 +27,8 @@ async def invalid_body(request: Request, exc: RequestValidationError):
 
 @app.exception_handler(HTTPException)
 async def api_error(request: Request, exc: HTTPException):
+    if exc.status_code == 401:
+        exc.headers = {"WWW-Authenticate": "Bearer"}
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
 
