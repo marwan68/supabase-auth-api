@@ -1,8 +1,9 @@
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, SecretStr, field_validator
 from supabase import Client
 from supabase_auth.errors import AuthApiError, AuthError
@@ -75,3 +76,19 @@ def login(body: Credentials, client: Supabase):
     if not result.session:
         raise HTTPException(401, "Invalid login credentials")
     return result.session
+
+
+@router.get("/public/info")
+def public_info():
+    return {"message": "Welcome stranger! This info is public."}
+
+
+@router.get("/protected/profile")
+def profile(request: Request):
+    headers = request.headers.getlist("authorization")
+    match = re.fullmatch(r"Bearer +([a-zA-Z0-9._~+/-]+=*)", headers[0], re.I) if len(headers) == 1 else None
+    if not match:
+        raise HTTPException(401, "Access token required", headers={"WWW-Authenticate": "Bearer"})
+    token = match.group(1)
+    # Fail closed until the next stage verifies the token with Supabase.
+    raise HTTPException(401, "Invalid or expired token")
