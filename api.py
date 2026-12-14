@@ -83,12 +83,16 @@ def public_info():
     return {"message": "Welcome stranger! This info is public."}
 
 
-@router.get("/protected/profile")
-def profile(request: Request):
+@router.get("/protected/profile", response_model=Profile)
+def profile(request: Request, client: Supabase):
     headers = request.headers.getlist("authorization")
     match = re.fullmatch(r"Bearer +([a-zA-Z0-9._~+/-]+=*)", headers[0], re.I) if len(headers) == 1 else None
     if not match:
         raise HTTPException(401, "Access token required", headers={"WWW-Authenticate": "Bearer"})
     token = match.group(1)
-    # Fail closed until the next stage verifies the token with Supabase.
-    raise HTTPException(401, "Invalid or expired token")
+    result = auth_call(
+        lambda: client.auth.get_user(token), 401, "Invalid or expired token"
+    )
+    if not result or not result.user:
+        raise HTTPException(401, "Invalid or expired token")
+    return result.user
